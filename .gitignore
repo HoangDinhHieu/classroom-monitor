@@ -22,3 +22,5 @@ media/
 # Node
 node_modules/
 dist/
+# K?t qu? ch?y
+data/outputs/
