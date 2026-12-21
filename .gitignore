@@ -1,0 +1,24 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# IDE
+.idea/
+
+# Dữ liệu & model - KHÔNG đưa lên GitHub
+data/videos/
+data/models/
+*.pt
+*.onnx
+*.mp4
+*.mov
+*.avi
+media/
+
+# Bí mật
+.env
+
+# Node
+node_modules/
+dist/
