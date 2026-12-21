@@ -1,0 +1,8 @@
+video,person,behavior,start_s,end_s,note
+class01.mp4,A,sleeping,60,120,gục xuống bàn
+class01.mp4,B,talking,60,90,quay sang C
+class01.mp4,C,talking,60,90,quay sang B
+class01.mp4,D,looking_away,90,120,nhìn cửa sổ
+class01.mp4,B,distractor,120,122,nhặt bút - KHÔNG được báo
+class01.mp4,C,sleeping,120,180,nhắm mắt ngồi thẳng
+class01.mp4,D,distractor,120,122,quay nhanh - KHÔNG được báo
