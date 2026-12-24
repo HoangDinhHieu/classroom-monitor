@@ -26,10 +26,23 @@
 
 | Mã | Hành vi | Điều kiện | Thời gian duy trì | Trường hợp KHÔNG tính (chống báo động giả) |
 |---|---|---|---|---|
-| `sleeping` | Ngủ gật | EAR < 0.20 **hoặc** Pitch < −35° và đầu gần như bất động (độ lệch chuẩn góc < 3° trong cửa sổ) **hoặc** mất khuôn mặt khi đầu gục xuống bàn | > 5 s | Cúi ghi chép: mắt mở, đầu dao động nhẹ |
-| `looking_away` | Quay ngang/dọc | \|Yaw\| > 30° **hoặc** Pitch > 25° (ngửa) | > 4 s | Quay nhanh nhặt đồ, liếc < 4 s |
+| `sleeping` | Ngủ gật | (EAR < 0.18 khi \|Yaw\| < 30°) **hoặc** Pitch > +40° (gục) và đầu gần như bất động (độ lệch chuẩn góc < 3° trong cửa sổ) **hoặc** mất khuôn mặt khi đầu gục xuống bàn | > 5 s | Cúi ghi chép: Pitch ≈ +27°, EAR ≈ 0.24 (mắt vẫn mở), đầu dao động nhẹ |
+| `looking_away` | Quay ngang/dọc | \|Yaw\| > 30° **hoặc** Pitch < −20° (ngửa) | > 4 s | Quay nhanh nhặt đồ, liếc < 4 s |
 | `talking` | Nói chuyện riêng | 2 người kề nhau, Yaw hướng vào nhau (> 25°), khoảng cách tâm đầu < 1,5 × bề rộng vai | > 6 s | Chỉ 1 người quay, người kia nhìn thẳng |
 | `focused` | Tập trung | Không thuộc các trường hợp trên | — | — |
+
+**Số liệu hiệu chỉnh thực tế (webcam laptop, 21/12/2026):**
+
+| Tư thế | EAR | Yaw | Pitch | Roll |
+|---|---|---|---|---|
+| Nhìn thẳng, mắt mở | 0.30 | +2 | +4 | −1 |
+| Nhắm mắt | 0.07 | +1 | +2 | +1 |
+| Quay trái | 0.28 | +31 | −5 | −10 |
+| Quay phải (~50°) | 0.62 ⚠️ | −52 | −18 | +28 |
+| Cúi ghi chép | 0.24 | −1 | +27 | 0 |
+
+Kết luận: **quay trái → Yaw dương, quay phải → Yaw âm; cúi xuống → Pitch dương**. EAR sai lệch mạnh khi \|Yaw\| lớn → chỉ dùng EAR khi \|Yaw\| < 30°.
+Camera lớp học đặt cao nên Pitch "nhìn thẳng" của mỗi người sẽ lệch → Bước 3 dùng **baseline riêng từng người** (trung vị Yaw/Pitch/EAR trong ~10 s đầu) và so độ lệch với baseline.
 
 **Máy trạng thái mỗi người:** `focused → suspect → violation → recovering → focused`
 (chỉ sinh sự kiện cảnh báo khi chuyển sang `violation`).
