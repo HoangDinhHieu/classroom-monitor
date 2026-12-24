@@ -64,10 +64,19 @@ def test_full_api_flow():
         assert att.status_code == 201
         assert len(client.get(f"/api/attention?session_id={sid}").json()) == 1
 
-        # 7. Settings
+        # 7. Settings & ROI & WebSocket
         assert "sleep_seconds" in client.get("/api/settings").json()
         upd = client.put("/api/settings", json={"sleep_seconds": 6.0}, headers=headers)
         assert upd.status_code == 200 and upd.json()["sleep_seconds"] == 6.0
+
+        roi = client.put(f"/api/rooms/{room_id}/roi", json={"points": [[0.1, 0.1], [0.9, 0.1], [0.9, 0.9]]}, headers=headers)
+        assert roi.status_code == 200 and len(roi.json()["points"]) == 3
+
+        with client.websocket_connect("/ws/events") as ws:
+            ev2 = client.post("/api/events", data={"session_id": sid, "track_id": 2, "behavior": "talking", "event_type": "start"})
+            assert ev2.status_code == 201
+            msg = ws.receive_json()
+            assert msg["behavior"] == "talking" and msg["track_id"] == 2
 
         # 8. End session
         end = client.post(f"/api/sessions/{sid}/end", headers=headers)

@@ -20,10 +20,11 @@ from face_analyzer import FaceAnalyzer, head_box_from_keypoints
 API_URL = "http://127.0.0.1:8000"
 
 
-def sync_settings():
-    """Đồng bộ ngưỡng từ Backend nếu Backend đang chạy."""
+def sync_config(room_id: int = 1) -> list[tuple[float, float]]:
+    """Đồng bộ ngưỡng và vùng ROI từ Backend nếu Backend đang chạy."""
+    roi_pts: list[tuple[float, float]] = []
     try:
-        r = requests.get(f"{API_URL}/api/settings", timeout=1.5)
+        r = requests.get(f"{API_URL}/api/settings", timeout=1.0)
         if r.ok:
             s = r.json()
             config.EAR_CLOSED = s.get("ear_closed", config.EAR_CLOSED)
@@ -32,9 +33,20 @@ def sync_settings():
             THRESHOLDS["sleeping"] = s.get("sleep_seconds", THRESHOLDS["sleeping"])
             THRESHOLDS["looking_away"] = s.get("away_seconds", THRESHOLDS["looking_away"])
             THRESHOLDS["talking"] = s.get("talk_seconds", THRESHOLDS["talking"])
-            print("Đã đồng bộ ngưỡng từ Backend:", THRESHOLDS)
+        r2 = requests.get(f"{API_URL}/api/rooms/{room_id}/roi", timeout=1.0)
+        if r2.ok:
+            roi_pts = [tuple(p) for p in r2.json().get("points", [])]
     except requests.RequestException:
-        print("Không kết nối được Backend, dùng ngưỡng mặc định trong config.py")
+        pass
+    return roi_pts
+
+
+def in_roi(box, roi_poly: np.ndarray | None) -> bool:
+    if roi_poly is None or len(roi_poly) < 3:
+        return True
+    cx = float((box[0] + box[2]) / 2)
+    cy = float((box[1] + box[3]) / 2)
+    return cv2.pointPolygonTest(roi_poly, (cx, cy), False) >= 0
 
 
 def blurred_snapshot(frame, body_box, head_box) -> bytes:
@@ -74,8 +86,9 @@ def send_event(session_id: int, ev: dict, snap_bytes: bytes | None):
 def main():
     source = sys.argv[1] if len(sys.argv) > 1 else None
     session_id = int(sys.argv[2]) if len(sys.argv) > 2 else 1
+    room_id = int(sys.argv[3]) if len(sys.argv) > 3 else 1
 
-    sync_settings()
+    roi_norm = sync_config(room_id)
     cap, is_file = open_source(source)
     if not cap.isOpened():
         raise SystemExit(f"Không mở được nguồn video: {source or 'webcam'}")
@@ -87,11 +100,20 @@ def main():
     t0, prev = time.monotonic(), time.time()
     last_minute = -1
     last_stream = 0.0
+    last_sync = prev
 
     while True:
         ok, frame = cap.read()
         if not ok:
             break
+        now_wall = time.time()
+        if now_wall - last_sync >= 5.0:
+            roi_norm = sync_config(room_id)
+            last_sync = now_wall
+
+        h, w = frame.shape[:2]
+        roi_poly = np.array([[int(x * w), int(y * h)] for x, y in roi_norm], dtype=np.int32) if len(roi_norm) >= 3 else None
+
         t = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000 if is_file else time.monotonic() - t0
 
         res = pose.track(frame, persist=True, tracker="bytetrack.yaml",
@@ -105,6 +127,8 @@ def main():
             kconf = res.keypoints.conf.cpu().numpy() if res.keypoints.conf is not None \
                 else np.ones(kpts.shape[:2])
             for box, tid, kp, kc in zip(boxes, ids, kpts, kconf):
+                if not in_roi(box, roi_poly):
+                    continue
                 tid = int(tid)
                 hbox = head_box_from_keypoints(kp, kc, frame.shape, config.KPT_CONF)
                 info = face.analyze(frame, hbox)
@@ -138,6 +162,9 @@ def main():
                     }, timeout=1.5)
                 except requests.RequestException:
                     pass
+
+        if roi_poly is not None:
+            cv2.polylines(frame, [roi_poly], True, (255, 255, 0), 2)
 
         for tid, o in observations.items():
             draw_person(frame, tid, o, engine.people[tid])

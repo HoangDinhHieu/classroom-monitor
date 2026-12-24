@@ -29,6 +29,11 @@ class RoomOut(BaseModel):
     roi_json: str | None = None
 
 
+class RoiUpdate(BaseModel):
+    # Danh sách điểm chuẩn hóa [[x, y], ...] trong khoảng 0..1
+    points: list[list[float]]
+
+
 class SessionCreate(BaseModel):
     room_id: int
     subject: str

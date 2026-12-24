@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.encoders import jsonable_encoder
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
@@ -17,6 +19,32 @@ from .database import Base, SessionLocal, engine, get_db
 
 # Bộ đệm khung hình mới nhất cho MJPEG Live View
 _latest_jpeg: bytes | None = None
+
+
+class ConnectionManager:
+    def __init__(self):
+        self.active: list[WebSocket] = []
+
+    async def connect(self, ws: WebSocket):
+        await ws.accept()
+        self.active.append(ws)
+
+    def disconnect(self, ws: WebSocket):
+        if ws in self.active:
+            self.active.remove(ws)
+
+    async def broadcast(self, payload: dict):
+        dead = []
+        for ws in self.active:
+            try:
+                await ws.send_json(payload)
+            except Exception:
+                dead.append(ws)
+        for ws in dead:
+            self.disconnect(ws)
+
+
+ws_manager = ConnectionManager()
 
 
 def seed_initial_data(db: Session) -> None:
@@ -101,6 +129,24 @@ def create_room(body: schemas.RoomCreate, db: Session = Depends(get_db), _u=Depe
     return room
 
 
+@app.get("/api/rooms/{room_id}/roi")
+def get_room_roi(room_id: int, db: Session = Depends(get_db)):
+    room = db.query(models.Room).filter(models.Room.id == room_id).first()
+    if not room:
+        raise HTTPException(status_code=404, detail="Không tìm thấy phòng học")
+    return {"room_id": room_id, "points": json.loads(room.roi_json) if room.roi_json else []}
+
+
+@app.put("/api/rooms/{room_id}/roi")
+def update_room_roi(room_id: int, body: schemas.RoiUpdate, db: Session = Depends(get_db), _u=Depends(auth.get_current_user)):
+    room = db.query(models.Room).filter(models.Room.id == room_id).first()
+    if not room:
+        raise HTTPException(status_code=404, detail="Không tìm thấy phòng học")
+    room.roi_json = json.dumps(body.points)
+    db.commit()
+    return {"room_id": room_id, "points": body.points}
+
+
 # ---------------- Sessions ----------------
 @app.get("/api/sessions", response_model=list[schemas.SessionOut])
 def list_sessions(db: Session = Depends(get_db), _u=Depends(auth.get_current_user)):
@@ -171,7 +217,18 @@ async def create_event(
     db.add(ev)
     db.commit()
     db.refresh(ev)
+    await ws_manager.broadcast(jsonable_encoder(schemas.EventOut.model_validate(ev)))
     return ev
+
+
+@app.websocket("/ws/events")
+async def ws_events(websocket: WebSocket):
+    await ws_manager.connect(websocket)
+    try:
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        ws_manager.disconnect(websocket)
 
 
 # ---------------- Attention Score ----------------
@@ -219,6 +276,13 @@ async def push_frame(request: Request):
     global _latest_jpeg
     _latest_jpeg = await request.body()
     return {"ok": True}
+
+
+@app.get("/api/stream/snapshot")
+def stream_snapshot():
+    if not _latest_jpeg:
+        raise HTTPException(status_code=404, detail="Chưa có khung hình từ camera")
+    return Response(content=_latest_jpeg, media_type="image/jpeg")
 
 
 @app.get("/api/stream")
